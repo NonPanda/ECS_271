@@ -1,0 +1,40 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ASL Recognition</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <div class="container">
+        <h1>ASL Recognition</h1>
+        <p>Recognize American Sign Language gestures from video.</p>
+
+        <div class="section">
+            <h3>Upload a Video</h3>
+            <input type="file" id="videoInput" accept="video/*">
+
+            <video id="videoPreview" controls></video>
+
+            <button id="uploadBtn">Process Video</button>
+        </div>
+
+        <div class="section">
+            <h3>Live Camera</h3>
+            <video id="camera" autoplay playsinline></video>
+
+            <button id="cameraBtn">Start Camera</button>
+        </div>
+
+        <div class="result">
+            <h2>Recognition Result</h2>
+            <p id="prediction">Waiting for video...</p>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
