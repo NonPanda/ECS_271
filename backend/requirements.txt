@@ -1,0 +1,6 @@
+Flask
+flask-cors
+torch
+numpy
+opencv-python
+Pillow
