@@ -1,44 +1,95 @@
-"""
-from flask import Flask
-from flask_cors import CORS
-import os
 
-app=Flask(__name__)
-CORS(app)
-
-@app.route('/')
-def index():
-    return "Hello, World!"
-
-if __name__=="__main__":
-    app.run(debug=True)
-"""
+import base64
+import binascii
 import io
+import os
+import tempfile
+import time
+from pathlib import Path
+
+import cv2
 import numpy as np
 import torch
-import cv2
-import tempfile
 from PIL import Image
-from flask import Flask, jsonify, request
-
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request, send_from_directory
 from flask_cors import CORS
 
+from hand_detection import detect_hand
 from CNN_model import load_cnn
 
-app = Flask(__name__)
+
+FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+
+app = Flask(
+    __name__,
+    static_folder=str(FRONTEND_DIR),
+    static_url_path=""
+)
+
 CORS(app)
 
-# Load trained CNN
 model, class_names, device = load_cnn()
 
 
-@app.route('/')
+
+@app.route("/")
 def index():
-    return "ASL Recognition Backend is Running!"
+    return send_from_directory(app.static_folder, "index.html")
 
 
-@app.route('/health')
+
+# Hand Detection Route
+
+@app.post("/api/detect")
+def detect():
+    payload = request.get_json(silent=True)
+    image_data = payload.get("image") if isinstance(payload, dict) else None
+
+    if not isinstance(image_data, str):
+        return jsonify(error="Provide an image as a base64 data URL."), 400
+
+    header, separator, encoded_image = image_data.partition(",")
+
+    if not separator or not header.startswith("data:image/"):
+        return jsonify(error="Image must be a base64 data URL."), 400
+
+    try:
+        image_bytes = base64.b64decode(encoded_image, validate=True)
+    except (binascii.Error, ValueError):
+        return jsonify(error="Image data is not valid base64."), 400
+
+    frame = cv2.imdecode(
+        np.frombuffer(image_bytes, dtype=np.uint8),
+        cv2.IMREAD_COLOR
+    )
+
+    if frame is None:
+        return jsonify(error="Image data could not be decoded."), 400
+
+    try:
+        timestamp_ms = int(time.time() * 1000)
+        hand = detect_hand(frame, timestamp_ms)
+
+    except Exception as error:
+        return jsonify(error=f"Hand detection failed: {str(error)}"), 500
+
+    if hand is None:
+        return jsonify(hand_detected=False, crop=None)
+
+    encoded_crop_successfully, encoded_crop = cv2.imencode(".jpg", hand)
+
+    if not encoded_crop_successfully:
+        return jsonify(error="Could not encode the detected hand image."), 500
+
+    crop_data = base64.b64encode(encoded_crop).decode("ascii")
+
+    return jsonify(
+        hand_detected=True,
+        crop=f"data:image/jpeg;base64,{crop_data}"
+    )
+
+#CNN checker
+@app.route("/health")
 def health():
     return jsonify({
         "status": "running",
@@ -48,22 +99,25 @@ def health():
     })
 
 
-@app.route('/predict', methods=['POST'])
+# Image Prediction Route
+
+
+@app.route("/predict", methods=["POST"])
 def predict():
-    if 'image' not in request.files:
+    if "image" not in request.files:
         return jsonify({"error": "No image uploaded"}), 400
 
     try:
-        file = request.files['image']
+        file = request.files["image"]
 
-        # Read and preprocess the image
+        # Read and preprocess image
         image = Image.open(io.BytesIO(file.read()))
-        image = image.convert('L')
+        image = image.convert("L")
         image = image.resize((28, 28))
 
         image_array = np.array(image, dtype=np.float32) / 255.0
 
-        # Convert image to a PyTorch tensor
+        # Convert to PyTorch tensor
         image_tensor = torch.from_numpy(image_array)
         image_tensor = image_tensor.unsqueeze(0).unsqueeze(0).to(device)
 
@@ -71,7 +125,6 @@ def predict():
         with torch.no_grad():
             outputs = model(image_tensor)
             probabilities = torch.softmax(outputs, dim=1)
-
             confidence, predicted_idx = probabilities.max(dim=1)
 
         predicted_letter = class_names[predicted_idx.item()]
@@ -83,13 +136,16 @@ def predict():
 
     except Exception as e:
         return jsonify({"error": str(e)}), 500
-@app.route('/process-video', methods=['POST'])
-def process_video():
 
-    if 'video' not in request.files:
+
+# Video Processing Route
+
+@app.route("/process-video", methods=["POST"])
+def process_video():
+    if "video" not in request.files:
         return jsonify({"error": "No video uploaded"}), 400
 
-    video_file = request.files['video']
+    video_file = request.files["video"]
     temp_path = None
     cap = None
 
@@ -120,7 +176,6 @@ def process_video():
         frame_idx = 0
 
         while len(predictions) < 30:
-
             ret, frame = cap.read()
 
             if not ret:
@@ -142,8 +197,10 @@ def process_video():
 
                 # Preprocess frame
                 gray = cv2.cvtColor(cropped, cv2.COLOR_BGR2GRAY)
+
                 resized = cv2.resize(
-                    gray, (28, 28),
+                    gray,
+                    (28, 28),
                     interpolation=cv2.INTER_AREA
                 )
 
@@ -184,6 +241,9 @@ def process_video():
 
         if temp_path and os.path.exists(temp_path):
             os.remove(temp_path)
+
+
+
 
 if __name__ == "__main__":
     app.run(debug=True, use_reloader=False)
