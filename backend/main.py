@@ -16,6 +16,8 @@ from flask_cors import CORS
 
 from hand_detection import detect_hand
 from CNN_model import load_cnn
+from ResNet_model import load_resnet_model, predict_resnet
+
 
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
@@ -29,6 +31,78 @@ app = Flask(
 CORS(app)
 
 model, class_names, device = load_cnn()
+resnet_model, resnet_class_names, resnet_device, resnet_preprocess = (
+    load_resnet_model()
+)
+
+
+# CNN Prediction Function
+
+def predict_cnn(image):
+    if isinstance(image, Image.Image):
+        gray = np.array(
+            image.convert("L").resize((28, 28)),
+            dtype=np.uint8
+        )
+
+    else:
+        image = np.asarray(image)
+
+        if image.ndim == 3:
+            if image.shape[2] == 3:
+                gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+            elif image.shape[2] == 4:
+                gray = cv2.cvtColor(image, cv2.COLOR_BGRA2GRAY)
+            else:
+                raise ValueError("Unsupported image channel count.")
+
+        elif image.ndim == 2:
+            gray = image
+
+        else:
+            raise ValueError("Invalid image dimensions.")
+
+        gray = cv2.resize(
+            gray,
+            (28, 28),
+            interpolation=cv2.INTER_AREA
+        )
+
+    image_array = gray.astype(np.float32) / 255.0
+
+    image_tensor = torch.from_numpy(image_array)
+    image_tensor = image_tensor.unsqueeze(0).unsqueeze(0).to(device)
+
+    model.eval()
+
+    with torch.inference_mode():
+        outputs = model(image_tensor)
+        probabilities = torch.softmax(outputs, dim=1)
+        confidence, predicted_idx = probabilities.max(dim=1)
+
+    return {
+        "prediction": class_names[predicted_idx.item()],
+        "confidence": round(confidence.item() * 100, 2)
+    }
+
+
+# ResNet18 Prediction Function
+
+def predict_with_resnet(image):
+    result = predict_resnet(
+        image,
+        resnet_model,
+        resnet_class_names,
+        resnet_device,
+        resnet_preprocess
+    )
+
+    return {
+        "prediction": result["letter"],
+        "confidence": round(result["confidence"] * 100, 2)
+    }
+
+
 
 
 
@@ -82,25 +156,39 @@ def detect():
         return jsonify(error="Could not encode the detected hand image."), 500
 
     crop_data = base64.b64encode(encoded_crop).decode("ascii")
-
+    
+    try:
+        # CNN prediction
+        cnn_result = predict_cnn(hand)
+    
+        # ResNet18 prediction
+        resnet_result = predict_with_resnet(hand)
+    
+    except Exception as error:
+        return jsonify(error=f"Prediction failed: {str(error)}"), 500
+    
     return jsonify(
         hand_detected=True,
-        crop=f"data:image/jpeg;base64,{crop_data}"
+        crop=f"data:image/jpeg;base64,{crop_data}",
+        cnn=cnn_result,
+        resnet=resnet_result
     )
 
-#CNN checker
+# Model Health Check
 @app.route("/health")
 def health():
     return jsonify({
         "status": "running",
         "model_loaded": model is not None,
         "device": str(device),
-        "num_classes": len(class_names)
+        "num_classes": len(class_names),
+        "resnet_model_loaded": resnet_model is not None,
+        "resnet_device": str(resnet_device),
+        "resnet_num_classes": len(resnet_class_names)
     })
 
 
-# Image Prediction Route
-
+# Image Prediction Route (CNN + ResNet18)
 
 @app.route("/predict", methods=["POST"])
 def predict():
@@ -109,29 +197,19 @@ def predict():
 
     try:
         file = request.files["image"]
-
-        # Read and preprocess image
         image = Image.open(io.BytesIO(file.read()))
-        image = image.convert("L")
-        image = image.resize((28, 28))
 
-        image_array = np.array(image, dtype=np.float32) / 255.0
+        # CNN prediction
+        cnn_result = predict_cnn(image)
 
-        # Convert to PyTorch tensor
-        image_tensor = torch.from_numpy(image_array)
-        image_tensor = image_tensor.unsqueeze(0).unsqueeze(0).to(device)
-
-        # Make prediction
-        with torch.no_grad():
-            outputs = model(image_tensor)
-            probabilities = torch.softmax(outputs, dim=1)
-            confidence, predicted_idx = probabilities.max(dim=1)
-
-        predicted_letter = class_names[predicted_idx.item()]
+        # ResNet18 prediction
+        resnet_result = predict_with_resnet(image)
 
         return jsonify({
-            "prediction": predicted_letter,
-            "confidence": round(confidence.item() * 100, 2)
+            "cnn": cnn_result,
+            "resnet": resnet_result,
+            "prediction": cnn_result["prediction"],
+            "confidence": cnn_result["confidence"]
         })
 
     except Exception as e:
@@ -196,30 +274,20 @@ def process_video():
                 ]
 
                 # Preprocess frame
-                gray = cv2.cvtColor(cropped, cv2.COLOR_BGR2GRAY)
-
-                resized = cv2.resize(
-                    gray,
-                    (28, 28),
-                    interpolation=cv2.INTER_AREA
-                )
-
-                image_array = resized.astype(np.float32) / 255.0
-
-                image_tensor = torch.from_numpy(image_array)
-                image_tensor = image_tensor.unsqueeze(0).unsqueeze(0)
-                image_tensor = image_tensor.to(device)
-
-                # Predict ASL letter
-                with torch.no_grad():
-                    outputs = model(image_tensor)
-                    probabilities = torch.softmax(outputs, dim=1)
-                    confidence, predicted_idx = probabilities.max(dim=1)
-
+                # CNN prediction
+                cnn_result = predict_cnn(cropped)
+                
+                # ResNet18 prediction
+                resnet_result = predict_with_resnet(cropped)
+                
                 predictions.append({
                     "timestamp": round(frame_idx / fps, 2),
-                    "prediction": class_names[predicted_idx.item()],
-                    "confidence": round(confidence.item() * 100, 2)
+                    "cnn": cnn_result,
+                    "resnet": resnet_result,
+                
+                    # Preserve the original CNN response fields
+                    "prediction": cnn_result["prediction"],
+                    "confidence": cnn_result["confidence"]
                 })
 
             frame_idx += 1
