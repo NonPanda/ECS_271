@@ -4,6 +4,8 @@ const imagePreview = document.getElementById("imagePreview");
 const imageButton = document.getElementById("imageBtn");
 const videoInput = document.getElementById("videoInput");
 const videoPreview = document.getElementById("videoPreview");
+const videoResults = document.getElementById("videoResults");
+const videoFrameResults = document.getElementById("videoFrameResults");
 const camera = document.getElementById("camera");
 const prediction = document.getElementById("prediction");
 const handCrop = document.getElementById("handCrop");
@@ -12,11 +14,61 @@ const handViews = document.getElementById("handViews");
 const modelInput = document.getElementById("modelInput");
 const uploadButton = document.getElementById("uploadBtn");
 const cameraButton = document.getElementById("cameraBtn");
+const letterStackDisplay = document.getElementById("letterStack");
+const clearLettersButton = document.getElementById("clearLettersBtn");
 let cameraStream;
 let cameraInterval;
 let detectionInProgress = false;
 let previewUrl;
 let imagePreviewUrl;
+const letterStack = [];
+const lastStreamLabels = { video: null, webcam: null };
+
+function renderLetterStack() {
+    letterStackDisplay.textContent = letterStack.length
+        ? letterStack.join("")
+        : "No letters yet.";
+}
+
+function applyStackLabel(label) {
+    if (/^[A-Z]$/.test(label)) {
+        letterStack.push(label);
+    } else if (label === "SPACE") {
+        if (letterStack.length && letterStack[letterStack.length - 1] !== " ") {
+            letterStack.push(" ");
+        }
+    } else if (label === "DELETE") {
+        letterStack.pop();
+    }
+
+    renderLetterStack();
+}
+
+function updateLetterStack(result, sourceType) {
+    if (sourceType === "image") {
+        if (result.hand_detected && result.classifier) {
+            applyStackLabel(result.classifier.prediction);
+        }
+        return;
+    }
+
+    if (!result.hand_detected || !result.classifier) {
+        lastStreamLabels[sourceType] = null;
+        return;
+    }
+
+    const label = result.classifier.prediction;
+    if (label === "NOTHING") {
+        lastStreamLabels[sourceType] = null;
+        return;
+    }
+    if (lastStreamLabels[sourceType] === label) {
+        return;
+    }
+
+    lastStreamLabels[sourceType] = label;
+    applyStackLabel(label);
+}
 
 function showClassifierResult(result) {
     modelPredictions.replaceChildren();
@@ -55,7 +107,7 @@ function showDetection(result) {
 }
 
 // Draws an image or video frame onto a canvas and sends it to the backend.
-async function detectFrame(source, width, height) {
+async function detectFrame(source, width, height, sourceType) {
     if (!width || !height) {
         throw new Error("The image is not ready.");
     }
@@ -82,11 +134,12 @@ async function detectFrame(source, width, height) {
     }
 
     showDetection(result);
-    return result.hand_detected;
+    updateLetterStack(result, sourceType);
+    return result;
 }
 
-function detectVideoFrame(video) {
-    return detectFrame(video, video.videoWidth, video.videoHeight);
+function detectVideoFrame(video, sourceType) {
+    return detectFrame(video, video.videoWidth, video.videoHeight, sourceType);
 }
 
 function waitForVideoData(video) {
@@ -98,6 +151,21 @@ function waitForVideoData(video) {
         video.addEventListener("loadeddata", resolve, { once: true });
         video.addEventListener("error", () => reject(new Error("Could not load the video.")), { once: true });
     });
+}
+
+function formatTimestamp(seconds) {
+    const minutes = Math.floor(seconds / 60);
+    const remainingSeconds = Math.floor(seconds % 60);
+    return `${minutes}:${String(remainingSeconds).padStart(2, "0")}`;
+}
+
+function appendVideoFrameResult(seconds, result) {
+    const item = document.createElement("li");
+    const resultText = result.hand_detected && result.classifier
+        ? `${result.classifier.prediction} (${Math.round(result.classifier.confidence)}%)`
+        : "No hand detected";
+    item.textContent = `${formatTimestamp(seconds)} — ${resultText}`;
+    videoFrameResults.append(item);
 }
 
 // Image upload
@@ -127,7 +195,12 @@ imageButton.addEventListener("click", async () => {
 
     try {
         await imagePreview.decode();
-        await detectFrame(imagePreview, imagePreview.naturalWidth, imagePreview.naturalHeight);
+        await detectFrame(
+            imagePreview,
+            imagePreview.naturalWidth,
+            imagePreview.naturalHeight,
+            "image"
+        );
     } catch (error) {
         prediction.textContent = error.message || "Image processing failed.";
     } finally {
@@ -146,6 +219,7 @@ videoInput.addEventListener("change", () => {
         previewUrl = URL.createObjectURL(file);
         videoPreview.src = previewUrl;
         videoPreview.style.display = "block";
+        videoResults.hidden = true;
         prediction.textContent = "Video ready. Process it to detect hands.";
     }
 });
@@ -166,13 +240,15 @@ uploadButton.addEventListener("click", async () => {
         if (!Number.isFinite(videoPreview.duration) || videoPreview.duration <= 0) {
             throw new Error("The uploaded video has no valid duration.");
         }
-        const sampleCount = Math.min(30, Math.max(1, Math.ceil(videoPreview.duration)));
-        const interval = sampleCount === 1 ? 0 : videoPreview.duration / sampleCount;
+        const sampleCount = Math.max(1, Math.ceil(videoPreview.duration));
+        videoFrameResults.replaceChildren();
+        videoResults.hidden = false;
+        lastStreamLabels.video = null;
         let samplesWithHands = 0;
 
         for (let index = 0; index < sampleCount; index += 1) {
-            const time = Math.min(index * interval, Math.max(0, videoPreview.duration - 0.01));
-            prediction.textContent = `Checking frame ${index + 1} of ${sampleCount}...`;
+            const time = Math.min(index, Math.max(0, videoPreview.duration - 0.01));
+            prediction.textContent = `Checking frame ${index + 1} of ${sampleCount} at ${formatTimestamp(time)}...`;
             if (Math.abs(videoPreview.currentTime - time) > 0.01) {
                 await new Promise((resolve, reject) => {
                     const onSeeked = () => {
@@ -194,12 +270,14 @@ uploadButton.addEventListener("click", async () => {
                 });
             }
 
-            if (await detectVideoFrame(videoPreview)) {
+            const result = await detectVideoFrame(videoPreview, "video");
+            appendVideoFrameResult(time, result);
+            if (result.hand_detected) {
                 samplesWithHands += 1;
             }
         }
 
-        prediction.textContent = `Hand detected in ${samplesWithHands} of ${sampleCount} sampled frames.`;
+        prediction.textContent = `Processed ${sampleCount} frames; hand detected in ${samplesWithHands}.`;
     } catch (error) {
         prediction.textContent = error.message || "Video processing failed.";
     } finally {
@@ -214,6 +292,7 @@ cameraButton.addEventListener("click", async () => {
         cameraStream.getTracks().forEach((track) => track.stop());
         camera.srcObject = null;
         cameraStream = null;
+        lastStreamLabels.webcam = null;
         cameraButton.textContent = "Start Camera";
         prediction.textContent = "Camera stopped.";
         return;
@@ -221,6 +300,7 @@ cameraButton.addEventListener("click", async () => {
 
     try {
         cameraStream = await navigator.mediaDevices.getUserMedia({ video: true });
+        lastStreamLabels.webcam = null;
         camera.srcObject = cameraStream;
         camera.style.display = "block";
         cameraButton.textContent = "Stop Camera";
@@ -233,18 +313,25 @@ cameraButton.addEventListener("click", async () => {
 
             detectionInProgress = true;
             try {
-                await detectVideoFrame(camera);
+                await detectVideoFrame(camera, "webcam");
             } catch (error) {
                 prediction.textContent = error.message || "Hand detection failed.";
                 clearInterval(cameraInterval);
             } finally {
                 detectionInProgress = false;
             }
-        }, 700);
+        }, 1000);
     } catch (error) {
         cameraStream = null;
         prediction.textContent = error.message || "Unable to access camera.";
     }
+});
+
+clearLettersButton.addEventListener("click", () => {
+    letterStack.length = 0;
+    lastStreamLabels.video = null;
+    lastStreamLabels.webcam = null;
+    renderLetterStack();
 });
 
 window.addEventListener("beforeunload", () => {

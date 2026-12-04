@@ -113,7 +113,7 @@ def health():
     })
 
 
-# Image Prediction Route (CNN + ResNet18)
+# Image Prediction Route
 
 @app.route("/predict", methods=["POST"])
 def predict():
@@ -170,9 +170,10 @@ def process_video():
         frame_interval = max(1, round(fps))
 
         predictions = []
+        sampled_frames = 0
         frame_idx = 0
 
-        while len(predictions) < 30:
+        while True:
             ret, frame = cap.read()
 
             if not ret:
@@ -182,27 +183,33 @@ def process_video():
 
                 timestamp_ms = int(time.time() * 1000)
                 hand = detect_hand(frame, timestamp_ms)
-                if hand is None:
-                    frame_idx += 1
-                    continue
-
-                classifier_result = predict_asl(
-                    hand, model, class_names, device, preprocess
-                )
+                classifier_result = None
+                if hand is not None:
+                    classifier_result = predict_asl(
+                        hand, model, class_names, device, preprocess
+                    )
                 predictions.append({
                     "timestamp": round(frame_idx / fps, 2),
+                    "hand_detected": hand is not None,
                     "classifier": classifier_result,
-                    "prediction": classifier_result["prediction"],
-                    "confidence": classifier_result["confidence"]
+                    "prediction": (
+                        classifier_result["prediction"]
+                        if classifier_result else None
+                    ),
+                    "confidence": (
+                        classifier_result["confidence"]
+                        if classifier_result else None
+                    )
                 })
+                sampled_frames += 1
 
             frame_idx += 1
 
-        if not predictions:
+        if sampled_frames == 0:
             return jsonify({"error": "No frames could be processed"}), 400
 
         return jsonify({
-            "frames_processed": len(predictions),
+            "frames_processed": sampled_frames,
             "predictions": predictions
         })
 

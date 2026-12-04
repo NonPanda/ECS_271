@@ -11,7 +11,7 @@
 
     <div class="container">
         <h1>ASL Recognition</h1>
-        <p>Classify static ASL alphabet signs in images, videos, or your live camera. J and Z require motion and are not recognized reliably.</p>
+        <p>Classify ASL alphabet signs in images, videos, or your live camera. Video and camera are sampled every second; J and Z require motion and are not recognized reliably.</p>
 
         <div class="section">
             <h3>Upload an Image</h3>
@@ -29,6 +29,10 @@
             <video id="videoPreview" controls></video>
 
             <button id="uploadBtn">Process Video</button>
+            <div id="videoResults" class="video-results" hidden>
+                <h4>Video frame predictions</h4>
+                <ol id="videoFrameResults"></ol>
+            </div>
         </div>
 
         <div class="section">
@@ -52,6 +56,13 @@
                 </figure>
             </div>
             <p id="modelPredictions"></p>
+        </div>
+
+        <div class="result letter-stack-section">
+            <h2>Letter stack</h2>
+            <p id="letterStack" aria-live="polite">No letters yet.</p>
+            <button id="clearLettersBtn" type="button">Clear stack</button>
+            <p class="letter-stack-help">SPACE adds a space. DELETE removes the last character. NOTHING or a missed hand lets you repeat a letter.</p>
         </div>
     </div>
 

@@ -108,10 +108,43 @@ button:hover {
     border-radius: 8px;
 }
 
+#videoResults {
+    margin-top: 16px;
+    text-align: left;
+}
+
+#videoFrameResults {
+    max-height: 240px;
+    margin: 8px auto 0;
+    overflow-y: auto;
+    padding-left: 28px;
+}
+
+#videoFrameResults li {
+    padding: 3px 0;
+}
+
 #prediction {
     font-size: 20px;
     font-weight: bold;
     margin-top: 10px;
+}
+
+#letterStack {
+    min-height: 48px;
+    margin-top: 12px;
+    padding: 12px;
+    overflow-wrap: anywhere;
+    font-family: monospace;
+    font-size: 24px;
+    background: white;
+    border-radius: 8px;
+}
+
+.letter-stack-help {
+    margin-top: 10px;
+    font-size: 13px;
+    color: #555;
 }
 
 #modelPredictions {

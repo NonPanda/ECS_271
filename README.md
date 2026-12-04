@@ -23,6 +23,10 @@ python train_asl_alphabet.py
 
 The script fine-tunes the existing ResNet18 checkpoint, reserves 15% of the training images for validation, evaluates the separate dataset test images, and saves the best checkpoint as `asl_alphabet_resnet18.pth`. The provided test set has only 28 images, so its score is a limited check rather than a reliable estimate of webcam accuracy.
 
+## Using image, video, and camera predictions
+
+Images add one prediction to the letter stack. Video uploads show a timestamped prediction for each sampled frame at one-second intervals; the live camera is sampled once per second as well. A held sign is added once until the hand disappears, a `NOTHING` result occurs, or the predicted letter changes. `SPACE` inserts a space, `DELETE` removes the last character, and the Clear Stack button resets the text. This is still frame-by-frame static-sign classification, not word or motion-sign recognition.
+
 ## Starting the app
 
 From `backend`, run:
