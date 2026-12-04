@@ -114,6 +114,11 @@ def predict_resnet(image, model, class_names, device, preprocess):
             image.astype(np.uint8)
         )
 
+    # The model was trained on 28x28 Sign MNIST images enlarged to 224x224,
+    # so shrink to 28x28 first before enlarging to match blurry detail of models training
+    if pil_image.size != (28, 28):
+        pil_image = pil_image.resize((28, 28), Image.Resampling.BOX)
+
     # Apply preprocessing and add batch dimension
     input_tensor = preprocess(pil_image).unsqueeze(0)
     input_tensor = input_tensor.to(device)

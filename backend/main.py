@@ -38,7 +38,8 @@ resnet_model, resnet_class_names, resnet_device, resnet_preprocess = (
 
 # CNN Prediction Function
 
-def predict_cnn(image):
+def cnn_input_image(image):
+    """Convert an image to the 28x28 grayscale array the CNN takes."""
     if isinstance(image, Image.Image):
         gray = np.array(
             image.convert("L").resize((28, 28)),
@@ -68,6 +69,20 @@ def predict_cnn(image):
             interpolation=cv2.INTER_AREA
         )
 
+    return gray
+
+
+def cnn_input_preview(image, size=168):
+    """Data URL of the CNN's 28x28 input, enlarged with visible pixels."""
+    enlarged = cv2.resize(cnn_input_image(image), (size, size), interpolation=cv2.INTER_NEAREST)
+    encoded_successfully, encoded = cv2.imencode(".png", enlarged)
+    if not encoded_successfully:
+        return None
+    return "data:image/png;base64," + base64.b64encode(encoded).decode("ascii")
+
+
+def predict_cnn(image):
+    gray = cnn_input_image(image)
     image_array = gray.astype(np.float32) / 255.0
 
     image_tensor = torch.from_numpy(image_array)
@@ -170,6 +185,7 @@ def detect():
     return jsonify(
         hand_detected=True,
         crop=f"data:image/jpeg;base64,{crop_data}",
+        model_input=cnn_input_preview(hand),
         cnn=cnn_result,
         resnet=resnet_result
     )
@@ -314,4 +330,4 @@ def process_video():
 
 
 if __name__ == "__main__":
-    app.run(debug=True, use_reloader=False)
+    app.run(port=int(os.environ.get("PORT", 5000)), debug=True, use_reloader=False)
