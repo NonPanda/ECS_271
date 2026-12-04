@@ -1,44 +1,80 @@
 
+const imageInput = document.getElementById("imageInput");
+const imagePreview = document.getElementById("imagePreview");
+const imageButton = document.getElementById("imageBtn");
 const videoInput = document.getElementById("videoInput");
 const videoPreview = document.getElementById("videoPreview");
 const camera = document.getElementById("camera");
 const prediction = document.getElementById("prediction");
 const handCrop = document.getElementById("handCrop");
+const modelPredictions = document.getElementById("modelPredictions");
+const handViews = document.getElementById("handViews");
+const modelInput = document.getElementById("modelInput");
 const uploadButton = document.getElementById("uploadBtn");
 const cameraButton = document.getElementById("cameraBtn");
 let cameraStream;
 let cameraInterval;
 let detectionInProgress = false;
 let previewUrl;
+let imagePreviewUrl;
+
+function appendModelResult(label, modelResult) {
+    const name = document.createElement("strong");
+    name.textContent = `${label}: `;
+    modelPredictions.append(name, `${modelResult.prediction} (${Math.round(modelResult.confidence)}%)`);
+}
+
+function showModelPredictions(result) {
+    modelPredictions.replaceChildren();
+    modelPredictions.classList.remove("agree");
+
+    if (!result.hand_detected || !result.cnn || !result.resnet) {
+        modelPredictions.style.display = "none";
+        return;
+    }
+
+    appendModelResult("CNN", result.cnn);
+    modelPredictions.append(" · ");
+    appendModelResult("ResNet", result.resnet);
+    modelPredictions.classList.toggle("agree", result.cnn.prediction === result.resnet.prediction);
+    modelPredictions.style.display = "block";
+}
 
 function showDetection(result) {
     if (result.hand_detected) {
         prediction.textContent = "Hand detected.";
         handCrop.src = result.crop;
-        handCrop.style.display = "block";
+        if (result.model_input) {
+            modelInput.src = result.model_input;
+        } else {
+            modelInput.removeAttribute("src");
+        }
+        handViews.style.display = "flex";
     } else {
         prediction.textContent = "No hand detected.";
         handCrop.removeAttribute("src");
-        handCrop.style.display = "none";
+        modelInput.removeAttribute("src");
+        handViews.style.display = "none";
     }
+    showModelPredictions(result);
 }
 
-async function detectVideoFrame(video) {
-    console.log("Detecting hand in video frame...");
-    if (!video.videoWidth || !video.videoHeight) {
-        throw new Error("The video frame is not ready.");
+// Draws an image or video frame onto a canvas and sends it to the backend.
+async function detectFrame(source, width, height) {
+    if (!width || !height) {
+        throw new Error("The image is not ready.");
     }
 
     const frameCanvas = document.createElement("canvas");
-    frameCanvas.width = video.videoWidth;
-    frameCanvas.height = video.videoHeight;
+    frameCanvas.width = width;
+    frameCanvas.height = height;
     const frameContext = frameCanvas.getContext("2d");
     if (!frameContext) {
-        throw new Error("Could not prepare a video frame for detection.");
+        throw new Error("Could not prepare the image for detection.");
     }
-    frameContext.drawImage(video, 0, 0, frameCanvas.width, frameCanvas.height);
+    frameContext.drawImage(source, 0, 0, width, height);
 
-    const response = await fetch("http://127.0.0.1:5000/api/detect", {
+    const response = await fetch("/api/detect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ image: frameCanvas.toDataURL("image/jpeg", 0.8) })
@@ -54,6 +90,10 @@ async function detectVideoFrame(video) {
     return result.hand_detected;
 }
 
+function detectVideoFrame(video) {
+    return detectFrame(video, video.videoWidth, video.videoHeight);
+}
+
 function waitForVideoData(video) {
     if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
         return Promise.resolve();
@@ -64,6 +104,41 @@ function waitForVideoData(video) {
         video.addEventListener("error", () => reject(new Error("Could not load the video.")), { once: true });
     });
 }
+
+// Image upload
+imageInput.addEventListener("change", () => {
+    const file = imageInput.files[0];
+
+    if (file) {
+        if (imagePreviewUrl) {
+            URL.revokeObjectURL(imagePreviewUrl);
+        }
+        imagePreviewUrl = URL.createObjectURL(file);
+        imagePreview.src = imagePreviewUrl;
+        imagePreview.style.display = "block";
+        prediction.textContent = "Image ready. Process it to detect a hand.";
+    }
+});
+
+// Process uploaded image
+imageButton.addEventListener("click", async () => {
+    if (!imageInput.files[0]) {
+        prediction.textContent = "Please upload an image first.";
+        return;
+    }
+
+    imageButton.disabled = true;
+    prediction.textContent = "Checking image...";
+
+    try {
+        await imagePreview.decode();
+        await detectFrame(imagePreview, imagePreview.naturalWidth, imagePreview.naturalHeight);
+    } catch (error) {
+        prediction.textContent = error.message || "Image processing failed.";
+    } finally {
+        imageButton.disabled = false;
+    }
+});
 
 // Video upload
 videoInput.addEventListener("change", () => {
@@ -88,7 +163,7 @@ uploadButton.addEventListener("click", async () => {
     }
 
     uploadButton.disabled = true;
-    handCrop.style.display = "none";
+    handViews.style.display = "none";
     prediction.textContent = "Preparing video for hand detection...";
 
     try {

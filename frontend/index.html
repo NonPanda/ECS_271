@@ -11,7 +11,16 @@
 
     <div class="container">
         <h1>ASL Recognition</h1>
-        <p>Detect hands in uploaded videos or from your live camera.</p>
+        <p>Detect hands in uploaded images, videos or from your live camera.</p>
+
+        <div class="section">
+            <h3>Upload an Image</h3>
+            <input type="file" id="imageInput" accept="image/*">
+
+            <img id="imagePreview" alt="Uploaded image preview">
+
+            <button id="imageBtn">Process Image</button>
+        </div>
 
         <div class="section">
             <h3>Upload a Video</h3>
@@ -31,8 +40,18 @@
 
         <div class="result">
             <h2>Hand Detection</h2>
-            <p id="prediction">Waiting for video...</p>
-            <img id="handCrop" alt="Detected hand crop">
+            <p id="prediction">Waiting for an image or video...</p>
+            <div id="handViews">
+                <figure>
+                    <img id="handCrop" alt="Detected hand crop">
+                    <figcaption>Hand crop</figcaption>
+                </figure>
+                <figure>
+                    <img id="modelInput" alt="The 28 by 28 image both models receive">
+                    <figcaption>What both models see (28×28)</figcaption>
+                </figure>
+            </div>
+            <p id="modelPredictions"></p>
         </div>
     </div>
 
