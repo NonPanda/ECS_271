@@ -18,25 +18,20 @@ let detectionInProgress = false;
 let previewUrl;
 let imagePreviewUrl;
 
-function appendModelResult(label, modelResult) {
-    const name = document.createElement("strong");
-    name.textContent = `${label}: `;
-    modelPredictions.append(name, `${modelResult.prediction} (${Math.round(modelResult.confidence)}%)`);
-}
-
-function showModelPredictions(result) {
+function showClassifierResult(result) {
     modelPredictions.replaceChildren();
-    modelPredictions.classList.remove("agree");
 
-    if (!result.hand_detected || !result.cnn || !result.resnet) {
+    if (!result.hand_detected || !result.classifier) {
         modelPredictions.style.display = "none";
         return;
     }
 
-    appendModelResult("CNN", result.cnn);
-    modelPredictions.append(" · ");
-    appendModelResult("ResNet", result.resnet);
-    modelPredictions.classList.toggle("agree", result.cnn.prediction === result.resnet.prediction);
+    const name = document.createElement("strong");
+    name.textContent = "Prediction: ";
+    modelPredictions.append(
+        name,
+        `${result.classifier.prediction} (${Math.round(result.classifier.confidence)}%)`
+    );
     modelPredictions.style.display = "block";
 }
 
@@ -56,7 +51,7 @@ function showDetection(result) {
         modelInput.removeAttribute("src");
         handViews.style.display = "none";
     }
-    showModelPredictions(result);
+    showClassifierResult(result);
 }
 
 // Draws an image or video frame onto a canvas and sends it to the backend.

@@ -11,7 +11,7 @@
 
     <div class="container">
         <h1>ASL Recognition</h1>
-        <p>Detect hands in uploaded images, videos or from your live camera.</p>
+        <p>Classify static ASL alphabet signs in images, videos, or your live camera. J and Z require motion and are not recognized reliably.</p>
 
         <div class="section">
             <h3>Upload an Image</h3>
@@ -47,8 +47,8 @@
                     <figcaption>Hand crop</figcaption>
                 </figure>
                 <figure>
-                    <img id="modelInput" alt="The 28 by 28 image both models receive">
-                    <figcaption>What both models see (28×28)</figcaption>
+                    <img id="modelInput" alt="Grayscale image passed to the classifier">
+                    <figcaption>Classifier input (224×224 grayscale)</figcaption>
                 </figure>
             </div>
             <p id="modelPredictions"></p>

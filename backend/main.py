@@ -9,16 +9,17 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-import torch
 from PIL import Image
 from flask import Flask, jsonify, request, send_from_directory
 from flask_cors import CORS
 
 from hand_detection import detect_hand
-from CNN_model import load_cnn
-from ResNet_model import load_resnet_model, predict_resnet
-
-
+from asl_alphabet_model import (
+    MODEL_PATH,
+    load_asl_model,
+    model_input_preview,
+    predict_asl,
+)
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
@@ -30,95 +31,7 @@ app = Flask(
 
 CORS(app)
 
-model, class_names, device = load_cnn()
-resnet_model, resnet_class_names, resnet_device, resnet_preprocess = (
-    load_resnet_model()
-)
-
-
-# CNN Prediction Function
-
-def cnn_input_image(image):
-    """Convert an image to the 28x28 grayscale array the CNN takes."""
-    if isinstance(image, Image.Image):
-        gray = np.array(
-            image.convert("L").resize((28, 28)),
-            dtype=np.uint8
-        )
-
-    else:
-        image = np.asarray(image)
-
-        if image.ndim == 3:
-            if image.shape[2] == 3:
-                gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-            elif image.shape[2] == 4:
-                gray = cv2.cvtColor(image, cv2.COLOR_BGRA2GRAY)
-            else:
-                raise ValueError("Unsupported image channel count.")
-
-        elif image.ndim == 2:
-            gray = image
-
-        else:
-            raise ValueError("Invalid image dimensions.")
-
-        gray = cv2.resize(
-            gray,
-            (28, 28),
-            interpolation=cv2.INTER_AREA
-        )
-
-    return gray
-
-
-def cnn_input_preview(image, size=168):
-    """Data URL of the CNN's 28x28 input, enlarged with visible pixels."""
-    enlarged = cv2.resize(cnn_input_image(image), (size, size), interpolation=cv2.INTER_NEAREST)
-    encoded_successfully, encoded = cv2.imencode(".png", enlarged)
-    if not encoded_successfully:
-        return None
-    return "data:image/png;base64," + base64.b64encode(encoded).decode("ascii")
-
-
-def predict_cnn(image):
-    gray = cnn_input_image(image)
-    image_array = gray.astype(np.float32) / 255.0
-
-    image_tensor = torch.from_numpy(image_array)
-    image_tensor = image_tensor.unsqueeze(0).unsqueeze(0).to(device)
-
-    model.eval()
-
-    with torch.inference_mode():
-        outputs = model(image_tensor)
-        probabilities = torch.softmax(outputs, dim=1)
-        confidence, predicted_idx = probabilities.max(dim=1)
-
-    return {
-        "prediction": class_names[predicted_idx.item()],
-        "confidence": round(confidence.item() * 100, 2)
-    }
-
-
-# ResNet18 Prediction Function
-
-def predict_with_resnet(image):
-    result = predict_resnet(
-        image,
-        resnet_model,
-        resnet_class_names,
-        resnet_device,
-        resnet_preprocess
-    )
-
-    return {
-        "prediction": result["letter"],
-        "confidence": round(result["confidence"] * 100, 2)
-    }
-
-
-
+model, class_names, device, preprocess = load_asl_model(MODEL_PATH)
 
 
 @app.route("/")
@@ -163,7 +76,7 @@ def detect():
         return jsonify(error=f"Hand detection failed: {str(error)}"), 500
 
     if hand is None:
-        return jsonify(hand_detected=False, crop=None)
+        return jsonify(hand_detected=False, crop=None, classifier=None)
 
     encoded_crop_successfully, encoded_crop = cv2.imencode(".jpg", hand)
 
@@ -173,21 +86,19 @@ def detect():
     crop_data = base64.b64encode(encoded_crop).decode("ascii")
     
     try:
-        # CNN prediction
-        cnn_result = predict_cnn(hand)
-    
-        # ResNet18 prediction
-        resnet_result = predict_with_resnet(hand)
-    
+        classifier_result = predict_asl(
+            hand, model, class_names, device, preprocess
+        )
     except Exception as error:
         return jsonify(error=f"Prediction failed: {str(error)}"), 500
-    
+
     return jsonify(
         hand_detected=True,
         crop=f"data:image/jpeg;base64,{crop_data}",
-        model_input=cnn_input_preview(hand),
-        cnn=cnn_result,
-        resnet=resnet_result
+        model_input=model_input_preview(hand),
+        classifier=classifier_result,
+        prediction=classifier_result["prediction"],
+        confidence=classifier_result["confidence"]
     )
 
 # Model Health Check
@@ -196,11 +107,9 @@ def health():
     return jsonify({
         "status": "running",
         "model_loaded": model is not None,
+        "model": MODEL_PATH,
         "device": str(device),
         "num_classes": len(class_names),
-        "resnet_model_loaded": resnet_model is not None,
-        "resnet_device": str(resnet_device),
-        "resnet_num_classes": len(resnet_class_names)
     })
 
 
@@ -215,17 +124,11 @@ def predict():
         file = request.files["image"]
         image = Image.open(io.BytesIO(file.read()))
 
-        # CNN prediction
-        cnn_result = predict_cnn(image)
-
-        # ResNet18 prediction
-        resnet_result = predict_with_resnet(image)
-
+        result = predict_asl(image, model, class_names, device, preprocess)
         return jsonify({
-            "cnn": cnn_result,
-            "resnet": resnet_result,
-            "prediction": cnn_result["prediction"],
-            "confidence": cnn_result["confidence"]
+            "classifier": result,
+            "prediction": result["prediction"],
+            "confidence": result["confidence"]
         })
 
     except Exception as e:
@@ -277,33 +180,20 @@ def process_video():
 
             if frame_idx % frame_interval == 0:
 
-                # Crop a square from the center of the frame
-                height, width = frame.shape[:2]
-                side = min(height, width)
+                timestamp_ms = int(time.time() * 1000)
+                hand = detect_hand(frame, timestamp_ms)
+                if hand is None:
+                    frame_idx += 1
+                    continue
 
-                x_start = (width - side) // 2
-                y_start = (height - side) // 2
-
-                cropped = frame[
-                    y_start:y_start + side,
-                    x_start:x_start + side
-                ]
-
-                # Preprocess frame
-                # CNN prediction
-                cnn_result = predict_cnn(cropped)
-                
-                # ResNet18 prediction
-                resnet_result = predict_with_resnet(cropped)
-                
+                classifier_result = predict_asl(
+                    hand, model, class_names, device, preprocess
+                )
                 predictions.append({
                     "timestamp": round(frame_idx / fps, 2),
-                    "cnn": cnn_result,
-                    "resnet": resnet_result,
-                
-                    # Preserve the original CNN response fields
-                    "prediction": cnn_result["prediction"],
-                    "confidence": cnn_result["confidence"]
+                    "classifier": classifier_result,
+                    "prediction": classifier_result["prediction"],
+                    "confidence": classifier_result["confidence"]
                 })
 
             frame_idx += 1
