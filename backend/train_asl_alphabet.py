@@ -192,6 +192,7 @@ def train(args):
     )
 
     train_transform = transforms.Compose([
+        transforms.RandomHorizontalFlip(p=0.5),
         transforms.RandomAffine(
             degrees=10,
             translate=(0.05, 0.05),
@@ -338,6 +339,26 @@ def train(args):
             f"Separate Kaggle test set: "
             f"{int(test_metrics['accuracy'] * len(test_samples))}/"
             f"{len(test_samples)} correct ({test_metrics['accuracy']:.4%})"
+        )
+
+        mirrored_test_transform = transforms.Compose([
+            transforms.RandomHorizontalFlip(p=1.0),
+            *validation_transform.transforms
+        ])
+        mirrored_test_loader = DataLoader(
+            ASLImageDataset(test_samples, mirrored_test_transform),
+            batch_size=args.batch_size,
+            shuffle=False,
+            num_workers=args.workers,
+            pin_memory=torch.cuda.is_available()
+        )
+        mirrored_metrics = evaluate(
+            model, mirrored_test_loader, device, len(class_names)
+        )
+        print(
+            f"Mirrored test set: "
+            f"{int(mirrored_metrics['accuracy'] * len(test_samples))}/"
+            f"{len(test_samples)} correct ({mirrored_metrics['accuracy']:.4%})"
         )
         for index, class_name in enumerate(class_names):
             count = test_metrics["count_by_class"][index].item()
