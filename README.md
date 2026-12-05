@@ -11,17 +11,17 @@ pip install -r requirements.txt
 
 On Windows, activate with `.venv\Scripts\activate` instead.
 
-## Training the ASL Alphabet classifier
+## Training
 
-Download and extract the [ASL Alphabet dataset](https://www.kaggle.com/datasets/grassknoted/asl-alphabet) so `backend/data/asl-alphabet` contains its `asl_alphabet_train` and `asl_alphabet_test` folders. Review the dataset license before redistributing the trained model.
+Download and extract the [ASL Alphabet dataset](https://www.kaggle.com/datasets/grassknoted/asl-alphabet) into `backend/data/asl-alphabet`. The class folders should be under `asl_alphabet_train/asl_alphabet_train/`, and the test images under `asl_alphabet_test/asl_alphabet_test/`. Keep `backend/resnet18_asl_bundle_fp16.pth`; the training script uses it to initialize the model. Review the dataset license before redistributing the trained model.
 
 From `backend`, run:
 
-```
+```bash
 python train_asl_alphabet.py
 ```
 
-The script fine-tunes the existing ResNet18 checkpoint with horizontal-flip augmentation for opposite-hand signing, reserves 15% of the training images for validation, evaluates both the separate and mirrored dataset test images, and saves the best checkpoint as `asl_alphabet_resnet18.pth`. The provided test set has only 28 images, so its scores are limited checks rather than reliable estimates of webcam accuracy.
+This fine-tunes ResNet18 and saves the best model as `backend/asl_alphabet_resnet18.pth`, along with training curves, a metrics CSV, and test plots. The Kaggle test set is small, so its scores may not reflect real-world camera accuracy.
 
 ## Using image, video, and camera predictions
 

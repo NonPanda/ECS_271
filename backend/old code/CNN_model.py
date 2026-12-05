@@ -3,7 +3,6 @@ import torch.nn as nn
 import os
 
 
-# CNN architecture (must match the Kaggle model)
 class CNN(nn.Module):
     def __init__(self, num_classes=24):
         super(CNN, self).__init__()
