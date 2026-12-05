@@ -271,7 +271,7 @@ uploadButton.addEventListener("click", async () => {
             }
 
             const result = await detectVideoFrame(videoPreview, "video");
-            appendVideoFrameResult(time, result);
+            appendVideoFrameResult(videoPreview.currentTime, result);
             if (result.hand_detected) {
                 samplesWithHands += 1;
             }

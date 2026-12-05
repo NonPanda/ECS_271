@@ -21,7 +21,7 @@ From `backend`, run:
 python train_asl_alphabet.py
 ```
 
-The script fine-tunes the existing ResNet18 checkpoint, reserves 15% of the training images for validation, evaluates the separate dataset test images, and saves the best checkpoint as `asl_alphabet_resnet18.pth`. The provided test set has only 28 images, so its score is a limited check rather than a reliable estimate of webcam accuracy.
+The script fine-tunes the existing ResNet18 checkpoint with horizontal-flip augmentation for opposite-hand signing, reserves 15% of the training images for validation, evaluates both the separate and mirrored dataset test images, and saves the best checkpoint as `asl_alphabet_resnet18.pth`. The provided test set has only 28 images, so its scores are limited checks rather than reliable estimates of webcam accuracy.
 
 ## Using image, video, and camera predictions
 
